@@ -239,6 +239,98 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // ------------------------------------------------- indicador de cifrado
+
+  /// Cambia el indicador que marca los datos a cifrar (por defecto "**").
+  Future<void> _cambiarMarcador() async {
+    final ctrl = TextEditingController(text: Marcador.actual);
+    String? error;
+    final nuevo = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Indicador de cifrado'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Las líneas de las notas que lleven este indicador se '
+                  'cifran. Ahora es: ${Marcador.actual}\n\n'
+                  'Ejemplo con "##": user##[Daniel]'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                autofocus: true,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 18),
+                decoration: InputDecoration(
+                  labelText: 'Nuevo indicador',
+                  errorText: error,
+                ),
+                onChanged: (_) => setD(() => error = null),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar')),
+            TextButton(
+                onPressed: () => setD(() => ctrl.text = Marcador.porDefecto),
+                child: const Text('Usar **')),
+            FilledButton(
+              onPressed: () {
+                final v = ctrl.text.trim();
+                final e = Marcador.validar(v);
+                if (e != null) {
+                  setD(() => error = e);
+                } else {
+                  Navigator.pop(ctx, v);
+                }
+              },
+              child: const Text('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (nuevo == null || nuevo == Marcador.actual) return;
+
+    final viejo = Marcador.actual;
+    final conDatos = _contactos.where((c) => c.tieneDatosProtegidos).toList();
+    var actualizarNotas = false;
+    if (conDatos.isNotEmpty) {
+      actualizarNotas = await _confirmar(
+        'Actualizar tus contactos',
+        '${conDatos.length} contacto(s) usan "$viejo" en sus notas. ¿Cambiarlo '
+            'por "$nuevo" en Gmail? Si no, esos datos dejarán de reconocerse '
+            'hasta que vuelvas a usar "$viejo".',
+      );
+    }
+
+    var fallos = 0;
+    if (actualizarNotas) {
+      fallos = await _procesar(
+        conDatos,
+        (c) => Contacto.cambiarMarcador(c.notas, viejo, nuevo),
+        'Cambiando indicador',
+      );
+    }
+
+    try {
+      final cuenta = CuentaApp.conMarcador(_s.cuenta, nuevo);
+      await _s.nube.guardar(cuenta);
+      _s.cuenta = cuenta;
+    } catch (e) {
+      _mensaje('No se pudo guardar el indicador en tu cuenta: $e');
+      return;
+    }
+    Marcador.usar(nuevo);
+    await _recargar();
+    _mensaje(fallos == 0
+        ? 'Indicador cambiado a "$nuevo"'
+        : 'Indicador cambiado; $fallos contacto(s) no se pudieron actualizar');
+  }
+
   // ------------------------------------------- cifrar / descifrar en Gmail
 
   Future<void> _cifrarEnGoogle() async {
@@ -252,7 +344,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (aes == null) return;
     if (!await _confirmar(
         'Cifrar en Gmail',
-        'Se cifrarán los datos ** de ${pendientes.length} contacto(s) en tu '
+        'Se cifrarán los datos ${Marcador.actual} de ${pendientes.length} contacto(s) en tu '
             'cuenta de Google. En Gmail solo se verá el texto cifrado.')) {
       return;
     }
@@ -271,7 +363,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (aes == null) return;
     if (!await _confirmar(
         'Quitar cifrado en Gmail',
-        'Los datos ** de ${cifrados.length} contacto(s) volverán a verse en '
+        'Los datos ${Marcador.actual} de ${cifrados.length} contacto(s) volverán a verse en '
             'texto plano en tu cuenta de Google.')) {
       return;
     }
@@ -405,6 +497,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   _verPalabraClave();
                 case 'llave':
                   _cambiarPalabra();
+                case 'marcador':
+                  _cambiarMarcador();
                 case 'bloquear':
                   _irAlAcceso();
                 case 'salir':
@@ -432,6 +526,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListTile(
                       leading: Icon(Icons.key),
                       title: Text('Cambiar llave de acceso'))),
+              PopupMenuItem(
+                  value: 'marcador',
+                  child: ListTile(
+                      leading: Icon(Icons.tag),
+                      title: Text('Cambiar indicador de cifrado'))),
               PopupMenuItem(
                   value: 'bloquear',
                   child: ListTile(
@@ -490,7 +589,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (sinCifrar > 0 && _progreso == null)
           MaterialBanner(
             content: Text(
-                '$sinCifrar contacto(s) tienen datos ** sin cifrar en Gmail.'),
+                '$sinCifrar contacto(s) tienen datos ${Marcador.actual} sin cifrar en Gmail.'),
             leading: const Icon(Icons.warning_amber),
             actions: [
               TextButton(

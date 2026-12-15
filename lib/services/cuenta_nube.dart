@@ -98,6 +98,13 @@ class CuentaApp {
     }
   }
 
+  /// Indicador de cifrado elegido por el usuario (por defecto "**").
+  static String marcador(Map<String, dynamic> d) =>
+      (d['marcador'] as String?) ?? '**';
+
+  static Map<String, dynamic> conMarcador(Map<String, dynamic> d, String m) =>
+      {...d, 'marcador': m};
+
   /// Copia de la cuenta con otra palabra clave (cifrada con la contraseña).
   static Map<String, dynamic> conPalabra(
       Map<String, dynamic> d, String password, String palabra) {

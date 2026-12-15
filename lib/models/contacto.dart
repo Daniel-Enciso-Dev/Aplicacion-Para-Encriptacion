@@ -4,6 +4,41 @@ import '../services/aes_crypto.dart';
 /// Ejemplo en Gmail:  user**[AES:q8Zk0...==]
 const prefijoCifrado = 'AES:';
 
+/// Indicador que marca los datos a cifrar en las notas. Por defecto "**",
+/// pero cada usuario puede cambiarlo (se guarda en su cuenta).
+class Marcador {
+  static const porDefecto = '**';
+  static String _actual = porDefecto;
+  static String get actual => _actual;
+
+  static RegExp _conCorchetes = _crearCon(porDefecto);
+  static RegExp _sinCorchetes = _crearSin(porDefecto);
+
+  static RegExp _crearCon(String m) =>
+      RegExp('^(.*${RegExp.escape(m)}[^\\[\\]]*)\\[(.*)\\]\\s*\$');
+  static RegExp _crearSin(String m) =>
+      RegExp('^(.*?${RegExp.escape(m)}\\s*)(\\S.*)\$');
+
+  static void usar(String m) {
+    _actual = m;
+    _conCorchetes = _crearCon(m);
+    _sinCorchetes = _crearSin(m);
+  }
+
+  /// null si es válido; si no, el motivo.
+  static String? validar(String m) {
+    if (m.isEmpty) return 'Escribe al menos un carácter';
+    if (m.length > 5) return 'Usa máximo 5 caracteres';
+    if (RegExp(r'[\s\[\]]').hasMatch(m)) {
+      return 'No uses espacios ni corchetes';
+    }
+    if (RegExp(r'^[A-Za-z0-9]+$').hasMatch(m)) {
+      return 'Incluye al menos un símbolo (por ejemplo ## o @@)';
+    }
+    return null;
+  }
+}
+
 /// Una línea de las notas que contiene "**". Formatos aceptados:
 ///   user**[Daniel]      -> prefijo "user**",  valor "Daniel"
 ///   **user[Daniel]      -> prefijo "**user",  valor "Daniel"
@@ -71,9 +106,21 @@ class Contacto {
   bool get todoCifrado => datos.every((d) => d.estaCifrado);
 
   // "algo**algo[valor]"  -> grupo 1 = todo hasta antes de "[", grupo 2 = valor
-  static final _conCorchetes = RegExp(r'^(.*\*\*[^\[\]]*)\[(.*)\]\s*$');
+  static RegExp get _conCorchetes => Marcador._conCorchetes;
   // "algo**valor"        -> grupo 1 = hasta los "**", grupo 2 = valor
-  static final _sinCorchetes = RegExp(r'^(.*?\*\*\s*)(\S.*)$');
+  static RegExp get _sinCorchetes => Marcador._sinCorchetes;
+
+  /// Cambia el indicador en las líneas protegidas de unas notas
+  /// (por ejemplo user**[x] -> user##[x]). Usa el indicador actual como viejo.
+  static String cambiarMarcador(String notas, String viejo, String nuevo) {
+    return notas.split('\n').map((linea) {
+      final l = linea.endsWith('\r') ? linea.substring(0, linea.length - 1) : linea;
+      if (_conCorchetes.hasMatch(l) || _sinCorchetes.hasMatch(l)) {
+        return linea.replaceFirst(viejo, nuevo);
+      }
+      return linea;
+    }).join('\n');
+  }
 
   static List<LineaNota> analizarNotas(String notas) {
     final lineas = <LineaNota>[];

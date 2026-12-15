@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:local_auth/local_auth.dart';
 
+import '../models/contacto.dart';
 import '../models/sesion.dart';
 import '../services/almacen_seguro.dart';
 import '../services/auth_service.dart';
@@ -213,6 +214,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _terminar(String password, String? palabra) async {
+    Marcador.usar(CuentaApp.marcador(_cuenta!));
     await AlmacenSeguro.recordar(_recordar, password);
     if (_android) {
       await AlmacenSeguro.activarHuella(

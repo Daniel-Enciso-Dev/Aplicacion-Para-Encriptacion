@@ -168,13 +168,15 @@ class _ContactoFormScreenState extends State<ContactoFormScreen> {
                   minLines: 4,
                   maxLines: 10,
                   style: const TextStyle(fontFamily: 'monospace'),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     labelText: 'Notas',
                     alignLabelWithHint: true,
-                    helperText: 'Lo que escribas así: user**[Daniel] o '
-                        'password**[12345] se guarda cifrado en Gmail.',
+                    helperText: 'Lo que escribas así: '
+                        'user${Marcador.actual}[Daniel] o '
+                        'password${Marcador.actual}[12345] se guarda cifrado '
+                        'en Gmail.',
                     helperMaxLines: 2,
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
                   ),
                 ),
               ],
