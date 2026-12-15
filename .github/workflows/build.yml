@@ -37,7 +37,7 @@ jobs:
           flutter build apk --release 2>&1 | tee build.log
           code=${PIPESTATUS[0]}
           if [ $code -ne 0 ]; then
-            { grep -A8 "What went wrong" build.log; grep -E "^(e: |ERROR|Error:|.*: Error:|.*error:)" build.log; } | grep -v Unzipping | head -n 9 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+            { grep -E "^(lib/|e: |ERROR|Error:|.*: Error:|.*error:)" build.log; grep -iE "failed to install|license|not found|could not|sdkmanager|ndk|platforms;|build-tools" build.log; grep -A4 "What went wrong" build.log; } | grep -v Unzipping | awk '!seen[$0]++' | head -n 9 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
           fi
           exit $code
       - run: cp build/app/outputs/flutter-apk/app-release.apk ContactosSeguros.apk
@@ -60,7 +60,14 @@ jobs:
       - name: Compilar
         env:
           WINDOWS_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET }}
-        run: flutter build windows --release --dart-define=WINDOWS_CLIENT_SECRET="$env:WINDOWS_CLIENT_SECRET"
+        shell: pwsh
+        run: |
+          flutter build windows --release --dart-define=WINDOWS_CLIENT_SECRET="$env:WINDOWS_CLIENT_SECRET" *>&1 | Tee-Object -FilePath build.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path build.log -Pattern 'error|Error|failed' | Select-Object -First 9 | ForEach-Object { Write-Output ("::error::" + $_.Line.Replace('%','%25')) }
+          }
+          exit $code
       - run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath ContactosSeguros-windows.zip
       - uses: actions/upload-artifact@v4
         with:
