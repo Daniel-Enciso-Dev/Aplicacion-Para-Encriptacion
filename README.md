@@ -1,5 +1,7 @@
 # Contactos Seguros
 
+📄 **Documentación completa:** [docs/DOCUMENTACION.md](docs/DOCUMENTACION.md) · Word: [docs/Documentacion Contactos Seguros.docx](docs/Documentacion%20Contactos%20Seguros.docx) · Código: [docs/CODIGO_FUENTE.md](docs/CODIGO_FUENTE.md)
+
 App Flutter para **Windows y Android** que:
 
 1. Inicia sesión con tu cuenta de Google y lee tus contactos (solo lectura, People API).
