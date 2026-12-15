@@ -13,7 +13,7 @@ class Etiqueta {
 class ContactsService {
   final PeopleServiceApi _api;
   static const _campos =
-      'names,emailAddresses,phoneNumbers,biographies,memberships';
+      'names,emailAddresses,phoneNumbers,biographies,memberships,photos';
 
   ContactsService(http.Client cliente) : _api = PeopleServiceApi(cliente);
 
@@ -66,31 +66,38 @@ class ContactsService {
 
   Contacto _convertir(Person p) {
     final notas = (p.biographies != null && p.biographies!.isNotEmpty)
-        ? p.biographies!.first.value
+        ? (p.biographies!.first.value ?? '')
+        : '';
+    final foto = (p.photos != null && p.photos!.isNotEmpty && p.photos!.first.default_ != true)
+        ? p.photos!.first.url
         : null;
-    final (datos, otras) = Contacto.analizarNotas(notas);
+    final nombre = (p.names != null && p.names!.isNotEmpty)
+        ? p.names!.first.displayName
+        : null;
+    final correos = [
+      for (final e in p.emailAddresses ?? <EmailAddress>[])
+        if (e.value != null) e.value!
+    ];
+    final telefonos = [
+      for (final t in p.phoneNumbers ?? <PhoneNumber>[])
+        if (t.value != null) t.value!
+    ];
     return Contacto(
       resourceName: p.resourceName!,
       etag: p.etag,
-      notas: notas ?? '',
-      nombre: (p.names != null && p.names!.isNotEmpty)
-          ? (p.names!.first.displayName ?? '(sin nombre)')
-          : '(sin nombre)',
-      correos: [
-        for (final e in p.emailAddresses ?? <EmailAddress>[])
-          if (e.value != null) e.value!
-      ],
-      telefonos: [
-        for (final t in p.phoneNumbers ?? <PhoneNumber>[])
-          if (t.value != null) t.value!
-      ],
+      notas: notas,
+      nombre: nombre ??
+          (correos.isNotEmpty
+              ? correos.first
+              : (telefonos.isNotEmpty ? telefonos.first : '(sin nombre)')),
+      fotoUrl: foto,
+      correos: correos,
+      telefonos: telefonos,
       grupos: [
         for (final m in p.memberships ?? <Membership>[])
           if (m.contactGroupMembership?.contactGroupResourceName != null)
             m.contactGroupMembership!.contactGroupResourceName!
       ],
-      otrasLineasNotas: otras,
-      datos: datos,
     );
   }
 }

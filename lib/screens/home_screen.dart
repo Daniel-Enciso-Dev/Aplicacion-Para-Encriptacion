@@ -4,6 +4,7 @@ import '../models/contacto.dart';
 import '../services/aes_crypto.dart';
 import '../services/auth_service.dart';
 import '../services/contacts_service.dart';
+import 'detalle_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -20,13 +21,12 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _progreso;
   String? _error;
 
-  List<Contacto> _contactos = []; // solo los que tienen líneas "**"
+  List<Contacto> _contactos = []; // todos los contactos
   List<Etiqueta> _etiquetas = [];
   String? _etiquetaSeleccionada; // null = todas
   String _busqueda = '';
 
   AesCrypto? _aes; // llave derivada de la palabra clave (solo en memoria)
-  bool _mostrarDescifrado = false;
 
   bool get _sesionIniciada => _servicio != null;
 
@@ -56,9 +56,7 @@ class _HomeScreenState extends State<HomeScreen> {
       s.obtenerEtiquetas(),
     ]);
     setState(() {
-      _contactos = (resultados[0] as List<Contacto>)
-          .where((c) => c.tieneDatosProtegidos)
-          .toList();
+      _contactos = resultados[0] as List<Contacto>;
       _etiquetas = resultados[1] as List<Etiqueta>;
     });
   }
@@ -71,7 +69,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _etiquetas = [];
       _etiquetaSeleccionada = null;
       _aes = null;
-      _mostrarDescifrado = false;
     });
   }
 
@@ -127,18 +124,30 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ------------------------------------------------------ ver / ocultar
+  Future<AesCrypto?> _obtenerLlave() async =>
+      await _asegurarLlave() ? _aes : null;
 
-  Future<void> _alternarVista() async {
-    if (!_mostrarDescifrado && !await _asegurarLlave()) return;
-    setState(() => _mostrarDescifrado = !_mostrarDescifrado);
+  void _abrirDetalle(Contacto c) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => DetalleScreen(
+          contacto: c,
+          nombresEtiquetas: _etiquetas
+              .where((e) => c.grupos.contains(e.resourceName))
+              .map((e) => e.nombre)
+              .toList(),
+          obtenerLlave: _obtenerLlave,
+        ),
+      ),
+    );
   }
 
   // ------------------------------------------- cifrar / descifrar en Gmail
 
   /// Cifra en Google TODOS los contactos que tengan valores "**" sin cifrar.
   Future<void> _cifrarEnGoogle() async {
-    final pendientes = _contactos.where((c) => !c.todoCifrado).toList();
+    final pendientes = _contactos.where((c) => c.tieneDatosProtegidos && !c.todoCifrado).toList();
     if (pendientes.isEmpty) {
       _mensaje('Todos los contactos ya están cifrados en Gmail');
       return;
@@ -286,13 +295,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       body: _sesionIniciada ? _vistaContactos() : _vistaInicio(),
-      floatingActionButton: _sesionIniciada && !_cargando
-          ? FloatingActionButton.extended(
-              onPressed: _alternarVista,
-              icon: Icon(_mostrarDescifrado ? Icons.lock : Icons.lock_open),
-              label: Text(_mostrarDescifrado ? 'Ver cifrado' : 'Descifrar'),
-            )
-          : null,
     );
   }
 
@@ -334,20 +336,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _vistaContactos() {
     final lista = _filtrados;
-    final sinCifrar = _contactos.where((c) => !c.todoCifrado).length;
+    final sinCifrar =
+        _contactos.where((c) => c.tieneDatosProtegidos && !c.todoCifrado).length;
     final tema = Theme.of(context);
     return Column(
       children: [
         if (_progreso != null) ...[
           const LinearProgressIndicator(),
-          Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(_progreso!),
-          ),
+          Padding(padding: const EdgeInsets.all(8), child: Text(_progreso!)),
         ],
         if (sinCifrar > 0 && _progreso == null)
           MaterialBanner(
-            content: Text('$sinCifrar contacto(s) tienen datos ** sin cifrar en Gmail.'),
+            content: Text(
+                '$sinCifrar contacto(s) tienen datos ** sin cifrar en Gmail.'),
             leading: const Icon(Icons.warning_amber),
             actions: [
               TextButton(
@@ -376,8 +377,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 value: _etiquetaSeleccionada,
                 hint: const Text('Etiqueta'),
                 items: [
-                  const DropdownMenuItem(
-                      value: null, child: Text('Todas las etiquetas')),
+                  const DropdownMenuItem(value: null, child: Text('Todos')),
                   for (final e in _etiquetas)
                     DropdownMenuItem(value: e.resourceName, child: Text(e.nombre)),
                 ],
@@ -387,110 +387,37 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Align(
             alignment: Alignment.centerLeft,
-            child: Text(
-              '${lista.length} contacto(s) con datos ** · '
-              '${_mostrarDescifrado ? 'DESCIFRADOS' : 'vista cifrada'}',
-              style: tema.textTheme.labelMedium,
-            ),
+            child: Text('Contactos (${lista.length})',
+                style: tema.textTheme.labelLarge),
           ),
         ),
         Expanded(
           child: lista.isEmpty
-              ? const Center(
-                  child: Text('No hay contactos con notas que empiecen con **'))
+              ? const Center(child: Text('No hay contactos'))
               : ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 88),
                   itemCount: lista.length,
-                  itemBuilder: (_, i) => _tarjeta(lista[i]),
+                  itemBuilder: (_, i) {
+                    final c = lista[i];
+                    final sub = c.correos.isNotEmpty
+                        ? c.correos.first
+                        : (c.telefonos.isNotEmpty ? c.telefonos.first : null);
+                    return ListTile(
+                      leading: avatarContacto(context, c, 22),
+                      title: Text(c.nombre),
+                      subtitle: sub == null ? null : Text(sub),
+                      trailing: c.tieneDatosProtegidos
+                          ? Icon(Icons.lock,
+                              color: c.todoCifrado ? Colors.green : Colors.orange)
+                          : null,
+                      onTap: () => _abrirDetalle(c),
+                    );
+                  },
                 ),
         ),
       ],
     );
   }
-
-  Widget _tarjeta(Contacto c) {
-    final tema = Theme.of(context);
-    final nombresEtiquetas = _etiquetas
-        .where((e) => c.grupos.contains(e.resourceName))
-        .map((e) => e.nombre)
-        .toList();
-
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: tema.colorScheme.primary,
-                  child: Text(c.nombre.isNotEmpty ? c.nombre[0] : '?'),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(c.nombre, style: tema.textTheme.titleMedium),
-                ),
-                Icon(
-                  c.todoCifrado ? Icons.verified_user : Icons.gpp_maybe,
-                  color: c.todoCifrado ? Colors.green : Colors.orange,
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            for (final correo in c.correos) _fila(Icons.mail_outline, correo),
-            for (final tel in c.telefonos) _fila(Icons.phone_outlined, tel),
-            if (nombresEtiquetas.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final n in nombresEtiquetas)
-                      Chip(label: Text(n), visualDensity: VisualDensity.compact),
-                  ],
-                ),
-              ),
-            const Divider(),
-            Text('Notas', style: tema.textTheme.labelLarge),
-            const SizedBox(height: 4),
-            for (final d in c.datos) _lineaDato(d),
-            for (final l in c.otrasLineasNotas)
-              Text(l, style: tema.textTheme.bodySmall),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _lineaDato(DatoProtegido d) {
-    final tema = Theme.of(context);
-    String texto;
-    Color? color;
-    if (_mostrarDescifrado && _aes != null) {
-      final plano = d.descifrar(_aes!);
-      texto = d.formatear(plano ?? '⚠ palabra clave incorrecta');
-      color = plano == null ? tema.colorScheme.error : null;
-    } else {
-      texto = d.formatear(d.valor);
-      color = d.estaCifrado ? tema.colorScheme.tertiary : Colors.orange;
-    }
-    return SelectableText(
-      texto,
-      style: TextStyle(fontFamily: 'monospace', color: color),
-    );
-  }
-
-  Widget _fila(IconData icono, String texto) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(children: [
-          Icon(icono, size: 18),
-          const SizedBox(width: 8),
-          Expanded(child: Text(texto)),
-        ]),
-      );
 }

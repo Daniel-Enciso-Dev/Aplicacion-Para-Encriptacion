@@ -1,22 +1,24 @@
 import '../services/aes_crypto.dart';
 
 /// Prefijo que marca un valor ya cifrado dentro de las notas de Google.
-/// Ejemplo en Gmail:  **password[AES:q8Zk0...==]
+/// Ejemplo en Gmail:  user**[AES:q8Zk0...==]
 const prefijoCifrado = 'AES:';
 
-/// Una línea de las notas que empieza con "**", por ejemplo:
-///   **user[Daniel]      -> etiqueta "user",     valor "Daniel"
-///   **password[12345]   -> etiqueta "password", valor "12345"
-/// Si la línea no tiene corchetes (p. ej. "**hola"), la etiqueta queda vacía.
+/// Una línea de las notas que contiene "**". Formatos aceptados:
+///   user**[Daniel]      -> prefijo "user**",  valor "Daniel"
+///   **user[Daniel]      -> prefijo "**user",  valor "Daniel"
+///   **Daniel            -> prefijo "**",      valor "Daniel" (sin corchetes)
+/// Lo que se cifra es siempre el valor (lo que va entre corchetes).
 class DatoProtegido {
-  final String etiqueta;
+  final String prefijo;
   final String valor; // tal como está guardado en Google (cifrado o no)
+  final bool conCorchetes;
 
-  DatoProtegido(this.etiqueta, this.valor);
+  DatoProtegido(this.prefijo, this.valor, this.conCorchetes);
 
   bool get estaCifrado => valor.startsWith(prefijoCifrado);
 
-  String formatear(String v) => etiqueta.isEmpty ? '**$v' : '**$etiqueta[$v]';
+  String formatear(String v) => conCorchetes ? '$prefijo[$v]' : '$prefijo$v';
 
   /// Texto descifrado con la llave; null si la palabra clave no es correcta.
   String? descifrar(AesCrypto aes) {
@@ -29,71 +31,76 @@ class DatoProtegido {
   }
 }
 
+/// Una línea de las notas: protegida ("**") o normal.
+class LineaNota {
+  final String? texto; // línea normal
+  final DatoProtegido? dato; // línea protegida
+  LineaNota.texto(this.texto) : dato = null;
+  LineaNota.dato(this.dato) : texto = null;
+}
+
 class Contacto {
   final String resourceName;
   final String? etag;
   final String nombre;
+  final String? fotoUrl;
   final List<String> correos;
   final List<String> telefonos;
   final List<String> grupos; // resourceName de las etiquetas de Google
   final String notas; // texto completo de las notas en Google
-  final List<String> otrasLineasNotas; // líneas que no empiezan con **
-  final List<DatoProtegido> datos;
+  final List<LineaNota> lineas;
 
   Contacto({
     required this.resourceName,
     required this.etag,
     required this.nombre,
+    required this.fotoUrl,
     required this.correos,
     required this.telefonos,
     required this.grupos,
     required this.notas,
-    required this.otrasLineasNotas,
-    required this.datos,
-  });
+  }) : lineas = analizarNotas(notas);
 
+  List<DatoProtegido> get datos =>
+      [for (final l in lineas) if (l.dato != null) l.dato!];
   bool get tieneDatosProtegidos => datos.isNotEmpty;
   bool get todoCifrado => datos.every((d) => d.estaCifrado);
 
-  static final _conCorchetes = RegExp(r'^(\s*)\*\*\s*([^\[\]]+?)\s*\[(.*)\]\s*$');
-  static final _sinCorchetes = RegExp(r'^(\s*)\*\*(.*)$');
+  // "algo**algo[valor]"  -> grupo 1 = todo hasta antes de "[", grupo 2 = valor
+  static final _conCorchetes = RegExp(r'^(.*\*\*[^\[\]]*)\[(.*)\]\s*$');
+  // "algo**valor"        -> grupo 1 = hasta los "**", grupo 2 = valor
+  static final _sinCorchetes = RegExp(r'^(.*?\*\*\s*)(\S.*)$');
 
-  /// Separa las notas en líneas "**" (protegidas) y el resto.
-  static (List<DatoProtegido>, List<String>) analizarNotas(String? notas) {
-    final datos = <DatoProtegido>[];
-    final otras = <String>[];
-    if (notas == null) return (datos, otras);
+  static List<LineaNota> analizarNotas(String notas) {
+    final lineas = <LineaNota>[];
     for (final bruta in notas.split(RegExp(r'\r?\n'))) {
       final linea = bruta.trim();
       if (linea.isEmpty) continue;
-      if (!linea.startsWith('**')) {
-        otras.add(linea);
-        continue;
-      }
       final m = _conCorchetes.firstMatch(linea);
       if (m != null) {
-        datos.add(DatoProtegido(m.group(2)!, m.group(3)!));
-      } else {
-        datos.add(DatoProtegido('', linea.substring(2).trim()));
+        lineas.add(LineaNota.dato(DatoProtegido(m.group(1)!, m.group(2)!, true)));
+        continue;
       }
+      final s = _sinCorchetes.firstMatch(linea);
+      if (s != null) {
+        lineas.add(LineaNota.dato(DatoProtegido(s.group(1)!, s.group(2)!.trim(), false)));
+        continue;
+      }
+      lineas.add(LineaNota.texto(linea));
     }
-    return (datos, otras);
+    return lineas;
   }
 
   /// Devuelve las notas con cada valor "**" transformado por [f]
   /// (respeta el orden y las demás líneas).
   static String transformarNotas(String notas, String Function(String) f) {
     return notas.split('\n').map((linea) {
-      final sinCr = linea.endsWith('\r') ? linea.substring(0, linea.length - 1) : linea;
-      final cr = sinCr.length != linea.length ? '\r' : '';
+      final cr = linea.endsWith('\r') ? '\r' : '';
+      final sinCr = cr.isEmpty ? linea : linea.substring(0, linea.length - 1);
       final m = _conCorchetes.firstMatch(sinCr);
-      if (m != null) {
-        return '${m.group(1)}**${m.group(2)}[${f(m.group(3)!)}]$cr';
-      }
+      if (m != null) return '${m.group(1)}[${f(m.group(2)!)}]$cr';
       final s = _sinCorchetes.firstMatch(sinCr);
-      if (s != null) {
-        return '${s.group(1)}**${f(s.group(2)!.trim())}$cr';
-      }
+      if (s != null) return '${s.group(1)}${f(s.group(2)!.trim())}$cr';
       return linea;
     }).join('\n');
   }
@@ -101,9 +108,7 @@ class Contacto {
   /// Notas con todos los valores "**" cifrados (los ya cifrados no se tocan).
   String notasCifradas(AesCrypto aes) => transformarNotas(
       notas,
-      (v) => v.startsWith(prefijoCifrado)
-          ? v
-          : '$prefijoCifrado${aes.cifrar(v)}');
+      (v) => v.startsWith(prefijoCifrado) ? v : '$prefijoCifrado${aes.cifrar(v)}');
 
   /// Notas con todos los valores "**" en texto plano.
   /// Lanza excepción si la palabra clave no descifra algún valor.
