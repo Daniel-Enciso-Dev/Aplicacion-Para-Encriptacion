@@ -30,7 +30,16 @@ jobs:
           mkdir -p ~/.android
           cp ci/debug.keystore ~/.android/debug.keystore
       - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Compilar APK
+        shell: bash
+        run: |
+          set +e
+          flutter build apk --release 2>&1 | tee build.log
+          code=${PIPESTATUS[0]}
+          if [ $code -ne 0 ]; then
+            grep -nEi "error|what went wrong|exception|failed|requires|minsdk|ndk" build.log | grep -v "^.*warning" | tail -n 40 | while IFS= read -r l; do echo "::error::${l//%/%25}"; done
+          fi
+          exit $code
       - run: cp build/app/outputs/flutter-apk/app-release.apk ContactosSeguros.apk
       - uses: actions/upload-artifact@v4
         with:
