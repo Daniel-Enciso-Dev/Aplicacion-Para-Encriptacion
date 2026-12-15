@@ -1,0 +1,30 @@
+name: contactos_seguros
+description: Lee contactos de Google y cifra con AES-128 las notas que empiezan con "**".
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  # Inicio de sesión en Android (API v6, estable)
+  google_sign_in: ^6.2.1
+  extension_google_sign_in_as_googleapis_auth: ^2.0.12
+  # Inicio de sesión en Windows (OAuth con navegador)
+  googleapis_auth: ^1.6.0
+  url_launcher: ^6.3.0
+  # Google People API (contactos y etiquetas)
+  googleapis: ^13.2.0
+  http: ^1.2.0
+  # AES-128 y PBKDF2
+  pointycastle: ^3.9.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
