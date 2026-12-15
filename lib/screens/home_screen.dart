@@ -19,7 +19,7 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   late final ContactsService _servicio;
-  late AesCrypto _aes; // llave derivada de la palabra clave
+  AesCrypto? _aes; // llave derivada de la palabra clave (null = sin configurar)
 
   bool _cargando = true;
   String? _progreso;
@@ -36,7 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _servicio = ContactsService(_s.cliente);
-    _aes = AesCrypto.desdeFrase(_s.palabra);
+    if (_s.palabra != null) _aes = AesCrypto.desdeFrase(_s.palabra!);
     _recargar();
   }
 
@@ -72,13 +72,50 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Contactos cuyos datos cifrados no abre la palabra clave actual.
-  int get _conOtraPalabra => _contactos
-      .where((c) => c.datos.any((d) => d.estaCifrado && d.descifrar(_aes) == null))
-      .length;
+  int get _conOtraPalabra => _aes == null
+      ? 0
+      : _contactos
+          .where((c) =>
+              c.datos.any((d) => d.estaCifrado && d.descifrar(_aes!) == null))
+          .length;
+
+  /// Devuelve la llave; si aún no hay palabra clave, la pide (como la primera
+  /// vez), comprueba que abra lo ya cifrado y la guarda en la cuenta.
+  Future<AesCrypto?> _obtenerLlave() async {
+    if (_aes != null) return _aes;
+    final palabra = (await _pedirTexto(
+      'Palabra clave',
+      'Palabra clave',
+      'Con esta palabra se cifran y descifran tus datos (AES de 128 bits). '
+          'Se guarda en tu cuenta para todos tus dispositivos.',
+    ))
+        ?.trim();
+    if (palabra == null || palabra.isEmpty) return null;
+    final aes = AesCrypto.desdeFrase(palabra);
+    final cifrados =
+        _contactos.expand((c) => c.datos).where((d) => d.estaCifrado);
+    if (cifrados.isNotEmpty && !cifrados.any((d) => d.descifrar(aes) != null)) {
+      _mensaje('Esa palabra no descifra los datos que ya están cifrados en '
+          'Gmail. Escribe la que usaste antes.');
+      return null;
+    }
+    try {
+      final cuenta = CuentaApp.conPalabra(_s.cuenta, _s.password, palabra);
+      await _s.nube.guardar(cuenta);
+      _s.cuenta = cuenta;
+    } catch (e) {
+      _mensaje('No se pudo guardar la palabra en tu cuenta: $e');
+    }
+    _s.palabra = palabra;
+    setState(() => _aes = aes);
+    return aes;
+  }
 
   // ---------------------------------------------------------- palabra clave
 
   Future<void> _verPalabraClave() async {
+    final aes = await _obtenerLlave();
+    if (aes == null || !mounted) return;
     final tema = Theme.of(context);
     Widget campo(String titulo, String valor) => Padding(
           padding: const EdgeInsets.only(bottom: 14),
@@ -101,8 +138,8 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              campo('Palabra clave', _s.palabra),
-              campo('Llave privada AES-128 (hex, 128 bits)', _aes.llaveHex),
+              campo('Palabra clave', _s.palabra ?? ''),
+              campo('Llave privada AES-128 (hex, 128 bits)', aes.llaveHex),
               Text(
                 'La llave se genera a partir de tu palabra con PBKDF2-HMAC-SHA256 '
                 '(10 000 iteraciones). No está escrita en el código: la palabra '
@@ -155,6 +192,10 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Cambia la palabra clave: vuelve a cifrar en Gmail todo lo que estaba
   /// cifrado con la palabra anterior y guarda la nueva en la cuenta.
   Future<void> _cambiarPalabra() async {
+    if (_aes == null) {
+      await _obtenerLlave();
+      return;
+    }
     final nueva = (await _pedirTexto(
       'Cambiar palabra clave',
       'Nueva palabra clave',
@@ -164,7 +205,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ?.trim();
     if (nueva == null || nueva.isEmpty || nueva == _s.palabra) return;
 
-    final viejo = _aes;
+    final viejo = _aes!;
     final nuevoAes = AesCrypto.desdeFrase(nueva);
     final cifrados =
         _contactos.where((c) => c.datos.any((d) => d.estaCifrado)).toList();
@@ -207,13 +248,15 @@ class _HomeScreenState extends State<HomeScreen> {
       _mensaje('Todos los contactos ya están cifrados en Gmail');
       return;
     }
+    final aes = await _obtenerLlave();
+    if (aes == null) return;
     if (!await _confirmar(
         'Cifrar en Gmail',
         'Se cifrarán los datos ** de ${pendientes.length} contacto(s) en tu '
             'cuenta de Google. En Gmail solo se verá el texto cifrado.')) {
       return;
     }
-    final f = await _procesar(pendientes, (c) => c.notasCifradas(_aes), 'Cifrando');
+    final f = await _procesar(pendientes, (c) => c.notasCifradas(aes), 'Cifrando');
     _mensaje(f == 0 ? 'Datos cifrados en Gmail' : '$f contacto(s) fallaron');
   }
 
@@ -224,6 +267,8 @@ class _HomeScreenState extends State<HomeScreen> {
       _mensaje('No hay datos cifrados en Gmail');
       return;
     }
+    final aes = await _obtenerLlave();
+    if (aes == null) return;
     if (!await _confirmar(
         'Quitar cifrado en Gmail',
         'Los datos ** de ${cifrados.length} contacto(s) volverán a verse en '
@@ -231,7 +276,7 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final f =
-        await _procesar(cifrados, (c) => c.notasDescifradas(_aes), 'Descifrando');
+        await _procesar(cifrados, (c) => c.notasDescifradas(aes), 'Descifrando');
     _mensaje(f == 0 ? 'Cifrado quitado en Gmail' : '$f contacto(s) fallaron');
   }
 
@@ -261,13 +306,15 @@ class _HomeScreenState extends State<HomeScreen> {
   // --------------------------------------------------------------- contactos
 
   Future<void> _abrirFormulario([Contacto? c]) async {
+    final aes = await _obtenerLlave();
+    if (aes == null || !mounted) return;
     final guardado = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => ContactoFormScreen(
           contacto: c,
           etiquetas: _etiquetas,
-          aes: _aes,
+          aes: aes,
           servicio: _servicio,
         ),
       ),
@@ -288,7 +335,7 @@ class _HomeScreenState extends State<HomeScreen> {
               .where((e) => c.grupos.contains(e.resourceName))
               .map((e) => e.nombre)
               .toList(),
-          obtenerLlave: () async => _aes,
+          obtenerLlave: _obtenerLlave,
         ),
       ),
     );

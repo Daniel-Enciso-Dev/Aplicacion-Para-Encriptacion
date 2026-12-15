@@ -66,27 +66,33 @@ class CuentaNube {
 /// - palabra clave cifrada con AES-128 usando una llave derivada de la contraseña
 /// Nada de esto se puede leer sin la contraseña.
 class CuentaApp {
-  static Map<String, dynamic> crear(
-      String usuario, String password, String palabra) {
+  /// Cuenta nueva: solo usuario y contraseña. La palabra clave se agrega
+  /// después, la primera vez que la app la necesita ([conPalabra]).
+  static Map<String, dynamic> crear(String usuario, String password) {
     final sal = _aleatorio(16);
-    return conPalabra({
+    return {
       'version': 1,
       'usuario': usuario,
       'sal': base64.encode(sal),
       'hash': _hash(password, sal),
-    }, password, palabra);
+    };
   }
 
-  /// Devuelve la palabra clave si el usuario y la contraseña son correctos.
-  static String? abrir(Map<String, dynamic> d, String usuario, String password) {
+  /// null si el usuario o la contraseña no son correctos; si son correctos,
+  /// devuelve la palabra clave guardada (que puede no existir todavía).
+  static ({String? palabra})? abrir(
+      Map<String, dynamic> d, String usuario, String password) {
     if (d['usuario'] != usuario) return null;
     if (_hash(password, base64.decode(d['sal'] as String)) != d['hash']) {
       return null;
     }
+    if (d['palabra'] == null || d['salPalabra'] == null) {
+      return (palabra: null);
+    }
     try {
       final aes = AesCrypto.desdeFraseConSal(
           password, base64.decode(d['salPalabra'] as String));
-      return aes.descifrar(d['palabra'] as String);
+      return (palabra: aes.descifrar(d['palabra'] as String));
     } catch (_) {
       return null;
     }

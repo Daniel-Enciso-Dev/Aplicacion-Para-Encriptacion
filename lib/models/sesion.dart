@@ -11,7 +11,7 @@ class Sesion {
   final CuentaNube nube;
   Map<String, dynamic> cuenta;
   final String password;
-  String palabra;
+  String? palabra; // null hasta que se configura
 
   Sesion({
     required this.auth,
@@ -19,6 +19,6 @@ class Sesion {
     required this.nube,
     required this.cuenta,
     required this.password,
-    required this.palabra,
+    this.palabra,
   });
 }

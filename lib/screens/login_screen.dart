@@ -32,7 +32,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _usuario = TextEditingController();
   final _pass = TextEditingController();
   final _pass2 = TextEditingController();
-  final _palabra = TextEditingController();
 
   _Fase _fase = _Fase.cargando;
   String _mensajeCarga = 'Conectando con Google…';
@@ -124,9 +123,9 @@ class _LoginScreenState extends State<LoginScreen> {
   // ------------------------------------------------------------ crear cuenta
 
   Future<void> _crear() async {
-    final u = _usuario.text.trim(), p = _pass.text, w = _palabra.text;
-    if (u.isEmpty || p.isEmpty || w.isEmpty) {
-      setState(() => _error = 'Llena usuario, contraseña y palabra clave');
+    final u = _usuario.text.trim(), p = _pass.text;
+    if (u.isEmpty || p.isEmpty) {
+      setState(() => _error = 'Escribe tu usuario y contraseña');
       return;
     }
     if (p.length < 4) {
@@ -139,10 +138,10 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     _cargando('Creando tu cuenta…');
     try {
-      final cuenta = CuentaApp.crear(u, p, w);
+      final cuenta = CuentaApp.crear(u, p);
       await _nube!.guardar(cuenta);
       _cuenta = cuenta;
-      await _terminar(p, w);
+      await _terminar(p, null);
     } catch (e) {
       setState(() {
         _fase = _Fase.crear;
@@ -160,42 +159,60 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
     _cargando('Entrando…');
-    final palabra = CuentaApp.abrir(_cuenta!, u, p);
-    if (palabra == null) {
+    final r = CuentaApp.abrir(_cuenta!, u, p);
+    if (r == null) {
       setState(() {
         _fase = _Fase.entrar;
         _error = 'Usuario o contraseña incorrectos';
       });
       return;
     }
-    await _terminar(p, palabra);
+    await _terminar(p, r.palabra);
   }
 
+  /// Entra con la huella registrada en el teléfono. La contraseña que se usa
+  /// detrás es la guardada al activar la huella; si todavía no se había
+  /// activado, la que está escrita o recordada en esta pantalla.
   Future<void> _entrarConHuella() async {
+    setState(() => _error = null);
+    final candidatas = <String>[
+      if (await AlmacenSeguro.passwordHuella() case final g?) g,
+      if (_pass.text.isNotEmpty) _pass.text,
+      if (await AlmacenSeguro.passwordRecordada() case final r?) r,
+    ];
+    if (candidatas.isEmpty) {
+      setState(() => _error =
+          'Escribe tu contraseña una vez y toca Entrar para activar la huella');
+      return;
+    }
+
+    bool ok;
     try {
-      final ok = await _bio.authenticate(
+      ok = await _bio.authenticate(
         localizedReason: 'Entra a Contactos Seguros con tu huella',
-        options: const AuthenticationOptions(biometricOnly: true),
+        options: const AuthenticationOptions(
+            biometricOnly: true, stickyAuth: true),
       );
-      if (!ok) return;
-      final p = await AlmacenSeguro.passwordHuella();
-      final palabra =
-          p == null ? null : CuentaApp.abrir(_cuenta!, _usuario.text.trim(), p);
-      if (palabra == null) {
-        await AlmacenSeguro.activarHuella(false, '');
-        setState(() {
-          _usarHuella = false;
-          _error = 'La huella ya no es válida; entra con tu contraseña';
-        });
-        return;
-      }
-      await _terminar(p!, palabra);
     } catch (e) {
       setState(() => _error = 'No se pudo usar la huella: $e');
+      return;
     }
+    if (!ok) return;
+
+    for (final p in candidatas) {
+      final r = CuentaApp.abrir(_cuenta!, _usuario.text.trim(), p);
+      if (r != null) {
+        _usarHuella = true;
+        await _terminar(p, r.palabra);
+        return;
+      }
+    }
+    setState(() => _error =
+        'Tu contraseña cambió: escríbela una vez y toca Entrar para volver a '
+        'activar la huella');
   }
 
-  Future<void> _terminar(String password, String palabra) async {
+  Future<void> _terminar(String password, String? palabra) async {
     await AlmacenSeguro.recordar(_recordar, password);
     if (_android) {
       await AlmacenSeguro.activarHuella(
@@ -326,8 +343,8 @@ class _LoginScreenState extends State<LoginScreen> {
       case _Fase.crear:
         return [
           const Text(
-            'Crea tu cuenta de la app. Servirá en todos tus dispositivos con '
-            'esta cuenta de Google.',
+            'Crea tu usuario y contraseña de la app. Servirán en todos tus '
+            'dispositivos con esta cuenta de Google.',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 20),
@@ -337,15 +354,6 @@ class _LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 12),
           _campoPass(_pass2, 'Confirmar contraseña'),
           const SizedBox(height: 12),
-          TextField(
-            controller: _palabra,
-            decoration: const InputDecoration(
-              labelText: 'Palabra clave para cifrar',
-              helperText: 'Si ya cifraste datos antes, usa la misma palabra',
-              prefixIcon: Icon(Icons.key),
-              border: OutlineInputBorder(),
-            ),
-          ),
           ..._opciones(),
           const SizedBox(height: 8),
           FilledButton(
