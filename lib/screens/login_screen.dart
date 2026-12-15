@@ -246,7 +246,7 @@ class _LoginScreenState extends State<LoginScreen> {
         content: const Text(
             'Se borrará la cuenta de la app (en todos tus dispositivos) y podrás '
             'crear otra. Tus contactos no se tocan, pero para ver los datos ya '
-            'cifrados tendrás que poner la MISMA palabra clave en la cuenta nueva.'),
+            'cifrados tendrás que poner la MISMA llave de acceso en la cuenta nueva.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),

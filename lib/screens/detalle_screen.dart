@@ -41,7 +41,7 @@ class _DetalleScreenState extends State<DetalleScreen> {
     if (_descifrado && _aes != null) {
       final plano = d.descifrar(_aes!);
       return plano == null
-          ? (d.formatear('⚠ palabra clave incorrecta'), tema.colorScheme.error)
+          ? (d.formatear('⚠ llave de acceso incorrecta'), tema.colorScheme.error)
           : (d.formatear(plano), null);
     }
     if (d.estaCifrado) return (d.formatear(d.valor), tema.colorScheme.tertiary);

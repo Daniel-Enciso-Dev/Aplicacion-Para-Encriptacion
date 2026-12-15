@@ -84,9 +84,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<AesCrypto?> _obtenerLlave() async {
     if (_aes != null) return _aes;
     final palabra = (await _pedirTexto(
-      'Palabra clave',
-      'Palabra clave',
-      'Con esta palabra se cifran y descifran tus datos (AES de 128 bits). '
+      'Llave de acceso',
+      'Llave de acceso',
+      'Con esta llave se cifran y descifran tus datos (AES de 128 bits). '
           'Se guarda en tu cuenta para todos tus dispositivos.',
     ))
         ?.trim();
@@ -95,7 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final cifrados =
         _contactos.expand((c) => c.datos).where((d) => d.estaCifrado);
     if (cifrados.isNotEmpty && !cifrados.any((d) => d.descifrar(aes) != null)) {
-      _mensaje('Esa palabra no descifra los datos que ya están cifrados en '
+      _mensaje('Esa llave de acceso no descifra los datos que ya están cifrados en '
           'Gmail. Escribe la que usaste antes.');
       return null;
     }
@@ -104,7 +104,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await _s.nube.guardar(cuenta);
       _s.cuenta = cuenta;
     } catch (e) {
-      _mensaje('No se pudo guardar la palabra en tu cuenta: $e');
+      _mensaje('No se pudo guardar la llave de acceso en tu cuenta: $e');
     }
     _s.palabra = palabra;
     setState(() => _aes = aes);
@@ -132,17 +132,17 @@ class _HomeScreenState extends State<HomeScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Palabra clave'),
+        title: const Text('Llave de acceso'),
         content: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              campo('Palabra clave', _s.palabra ?? ''),
+              campo('Llave de acceso', _s.palabra ?? ''),
               campo('Llave privada AES-128 (hex, 128 bits)', aes.llaveHex),
               Text(
-                'La llave se genera a partir de tu palabra con PBKDF2-HMAC-SHA256 '
-                '(10 000 iteraciones). No está escrita en el código: la palabra '
+                'La llave AES se genera a partir de tu llave de acceso con PBKDF2-HMAC-SHA256 '
+                '(10 000 iteraciones). No está escrita en el código: la llave de acceso '
                 'se guarda en la carpeta oculta de la app en tu Google Drive, '
                 'cifrada con tu contraseña, y sirve en todos tus dispositivos.',
                 style: tema.textTheme.bodySmall,
@@ -197,10 +197,10 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
     final nueva = (await _pedirTexto(
-      'Cambiar palabra clave',
-      'Nueva palabra clave',
-      'Palabra actual: ${_s.palabra}\n\nLos datos ya cifrados en Gmail se '
-          'volverán a cifrar con la nueva palabra.',
+      'Cambiar llave de acceso',
+      'Nueva llave de acceso',
+      'Llave actual: ${_s.palabra}\n\nLos datos ya cifrados en Gmail se '
+          'volverán a cifrar con la nueva llave.',
     ))
         ?.trim();
     if (nueva == null || nueva.isEmpty || nueva == _s.palabra) return;
@@ -231,11 +231,11 @@ class _HomeScreenState extends State<HomeScreen> {
       _s.palabra = nueva;
       setState(() => _aes = nuevoAes);
       _mensaje(fallos == 0
-          ? 'Palabra clave cambiada'
-          : 'Palabra cambiada; $fallos contacto(s) estaban cifrados con otra '
-              'palabra y no se pudieron volver a cifrar');
+          ? 'Llave de acceso cambiada'
+          : 'Llave cambiada; $fallos contacto(s) estaban cifrados con otra '
+              'llave y no se pudieron volver a cifrar');
     } catch (e) {
-      _mensaje('No se pudo guardar la palabra nueva: $e');
+      _mensaje('No se pudo guardar la llave nueva: $e');
     }
   }
 
@@ -426,12 +426,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   value: 'ver',
                   child: ListTile(
                       leading: Icon(Icons.visibility),
-                      title: Text('Ver palabra clave'))),
+                      title: Text('Ver llave de acceso'))),
               PopupMenuItem(
                   value: 'llave',
                   child: ListTile(
                       leading: Icon(Icons.key),
-                      title: Text('Cambiar palabra clave'))),
+                      title: Text('Cambiar llave de acceso'))),
               PopupMenuItem(
                   value: 'bloquear',
                   child: ListTile(
@@ -502,12 +502,12 @@ class _HomeScreenState extends State<HomeScreen> {
         if (otraPalabra > 0 && _progreso == null)
           MaterialBanner(
             content: Text('$otraPalabra contacto(s) están cifrados con otra '
-                'palabra clave y no se pueden descifrar con la actual.'),
+                'llave de acceso y no se pueden descifrar con la actual.'),
             leading: Icon(Icons.key_off, color: tema.colorScheme.error),
             actions: [
               TextButton(
                 onPressed: _verPalabraClave,
-                child: const Text('Ver palabra'),
+                child: const Text('Ver llave'),
               ),
             ],
           ),
