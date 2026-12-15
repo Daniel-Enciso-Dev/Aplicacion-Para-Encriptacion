@@ -12,6 +12,8 @@ class Etiqueta {
 /// Lee contactos y etiquetas desde Google People API.
 class ContactsService {
   final PeopleServiceApi _api;
+  static const _campos =
+      'names,emailAddresses,phoneNumbers,biographies,memberships';
 
   ContactsService(http.Client cliente) : _api = PeopleServiceApi(cliente);
 
@@ -32,7 +34,7 @@ class ContactsService {
     do {
       final res = await _api.people.connections.list(
         'people/me',
-        personFields: 'names,emailAddresses,phoneNumbers,biographies,memberships',
+        personFields: _campos,
         pageSize: 1000,
         pageToken: token,
       );
@@ -47,12 +49,30 @@ class ContactsService {
     return contactos;
   }
 
+  /// Reemplaza las notas de un contacto en Google y devuelve el contacto actualizado.
+  Future<Contacto> actualizarNotas(Contacto c, String nuevasNotas) async {
+    final persona = Person(
+      etag: c.etag,
+      biographies: [Biography(value: nuevasNotas, contentType: 'TEXT_PLAIN')],
+    );
+    final actualizado = await _api.people.updateContact(
+      persona,
+      c.resourceName,
+      updatePersonFields: 'biographies',
+      personFields: _campos,
+    );
+    return _convertir(actualizado);
+  }
+
   Contacto _convertir(Person p) {
     final notas = (p.biographies != null && p.biographies!.isNotEmpty)
         ? p.biographies!.first.value
         : null;
     final (datos, otras) = Contacto.analizarNotas(notas);
     return Contacto(
+      resourceName: p.resourceName!,
+      etag: p.etag,
+      notas: notas ?? '',
       nombre: (p.names != null && p.names!.isNotEmpty)
           ? (p.names!.first.displayName ?? '(sin nombre)')
           : '(sin nombre)',

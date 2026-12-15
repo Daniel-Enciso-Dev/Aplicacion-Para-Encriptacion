@@ -12,9 +12,9 @@ import '../config.dart';
 /// Inicia sesión con Google y devuelve un cliente HTTP autenticado.
 /// - Android: Google Sign-In nativo.
 /// - Windows: abre el navegador y recibe el código en localhost.
-/// Solo pide permiso de LECTURA de contactos.
+/// Pide permiso de lectura y escritura de contactos (para guardar las notas cifradas).
 class AuthService {
-  static const _scopes = [PeopleServiceApi.contactsReadonlyScope];
+  static const _scopes = [PeopleServiceApi.contactsScope];
 
   final GoogleSignIn _googleSignIn = GoogleSignIn(scopes: _scopes);
   http.Client? _cliente;
