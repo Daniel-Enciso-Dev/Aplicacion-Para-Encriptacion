@@ -34,7 +34,18 @@ lib/
   screens/home_screen.dart       # Interfaz
 ```
 
-## Puesta en marcha
+## Descargar la app ya compilada
+
+Cada push a `main` compila la app en GitHub Actions y publica una **Release** con:
+- `ContactosSeguros.apk` → instálalo en Android.
+- `ContactosSeguros-windows.zip` → descomprime y ejecuta `contactos_seguros.exe`.
+
+Configuración ya hecha en Google Cloud (proyecto *Contactos Seguros*): People API activada,
+pantalla de consentimiento en modo prueba, cliente Android (paquete
+`com.danielenciso.contactos_seguros` + SHA-1 de `ci/debug.keystore`) y cliente de escritorio
+para Windows. El *client secret* de Windows está en el secreto `WINDOWS_CLIENT_SECRET` del repositorio.
+
+## Puesta en marcha (compilar en tu PC)
 
 ### 1. Crear las carpetas de plataforma
 En la carpeta del proyecto:
