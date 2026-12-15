@@ -20,6 +20,8 @@ dependencies:
   http: ^1.2.0
   # AES-128 y PBKDF2
   pointycastle: ^3.9.1
+  # Almacenamiento seguro (Android Keystore / Windows DPAPI)
+  flutter_secure_storage: ^9.2.4
 
 dev_dependencies:
   flutter_test:

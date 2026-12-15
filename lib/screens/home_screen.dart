@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../models/contacto.dart';
 import '../services/aes_crypto.dart';
+import '../services/almacen_seguro.dart';
 import '../services/auth_service.dart';
 import '../services/contacts_service.dart';
 import 'detalle_screen.dart';
+import 'login_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -26,10 +28,32 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _etiquetaSeleccionada; // null = todas
   String _busqueda = '';
 
-  AesCrypto? _aes; // llave derivada de la palabra clave (solo en memoria)
-  String? _palabra; // palabra clave escrita por el usuario (solo en memoria)
+  AesCrypto? _aes; // llave derivada de la palabra clave
+  String? _palabra; // palabra clave (guardada en el almacenamiento seguro)
 
   bool get _sesionIniciada => _servicio != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargarPalabraGuardada();
+  }
+
+  /// Carga la palabra clave guardada para no tener que escribirla otra vez.
+  Future<void> _cargarPalabraGuardada() async {
+    final guardada = await AlmacenSeguro.palabraClave();
+    if (guardada != null && guardada.isNotEmpty && mounted) {
+      setState(() {
+        _palabra = guardada;
+        _aes = AesCrypto.desdeFrase(guardada);
+      });
+    }
+  }
+
+  void _bloquear() {
+    Navigator.pushReplacement(
+        context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+  }
 
   // ---------------------------------------------------------------- sesión
 
@@ -69,8 +93,6 @@ class _HomeScreenState extends State<HomeScreen> {
       _contactos = [];
       _etiquetas = [];
       _etiquetaSeleccionada = null;
-      _aes = null;
-      _palabra = null;
     });
   }
 
@@ -89,10 +111,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _mensaje('Palabra clave incorrecta');
       return false;
     }
+    await AlmacenSeguro.guardarPalabraClave(palabra);
     setState(() {
       _aes = aes;
       _palabra = palabra;
     });
+    if (forzar) _mensaje('Palabra clave guardada');
     return true;
   }
 
@@ -126,8 +150,9 @@ class _HomeScreenState extends State<HomeScreen> {
               campo('Llave privada AES-128 (hex, 128 bits)', _aes!.llaveHex),
               Text(
                 'La llave se genera a partir de tu palabra con PBKDF2-HMAC-SHA256 '
-                '(10 000 iteraciones). No está guardada en el código ni en el '
-                'dispositivo: solo existe en memoria mientras la app está abierta.',
+                '(10 000 iteraciones). No está escrita en el código: la palabra '
+                'se guarda cifrada en el almacenamiento seguro del dispositivo '
+                '(Android Keystore / Windows).',
                 style: tema.textTheme.bodySmall,
               ),
             ],
@@ -316,6 +341,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     _verPalabraClave();
                   case 'llave':
                     _asegurarLlave(forzar: true);
+                  case 'bloquear':
+                    _bloquear();
                   case 'salir':
                     _cerrarSesion();
                 }
@@ -342,10 +369,15 @@ class _HomeScreenState extends State<HomeScreen> {
                         leading: Icon(Icons.key),
                         title: Text('Cambiar palabra clave'))),
                 PopupMenuItem(
+                    value: 'bloquear',
+                    child: ListTile(
+                        leading: Icon(Icons.lock_person),
+                        title: Text('Bloquear app'))),
+                PopupMenuItem(
                     value: 'salir',
                     child: ListTile(
                         leading: Icon(Icons.logout),
-                        title: Text('Cerrar sesión'))),
+                        title: Text('Cerrar sesión de Google'))),
               ],
             ),
           ],
