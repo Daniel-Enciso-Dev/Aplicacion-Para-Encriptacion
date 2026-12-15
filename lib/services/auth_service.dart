@@ -34,9 +34,9 @@ class AuthService {
     }
 
     // Windows / escritorio
-    if (Config.windowsClientId.startsWith('TU_')) {
-      throw Exception(
-          'Configura windowsClientId y windowsClientSecret en lib/config.dart');
+    if (Config.windowsClientId.isEmpty || Config.windowsClientSecret.isEmpty) {
+      throw Exception('Falta WINDOWS_CLIENT_ID / WINDOWS_CLIENT_SECRET al '
+          'compilar (ver lib/config.dart)');
     }
     final cliente = await clientViaUserConsent(
       ClientId(Config.windowsClientId, Config.windowsClientSecret),
