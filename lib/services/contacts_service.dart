@@ -3,6 +3,25 @@ import 'package:http/http.dart' as http;
 
 import '../models/contacto.dart';
 
+/// Datos que se capturan en el formulario de contacto.
+class DatosContacto {
+  final String nombre;
+  final String apellido;
+  final List<String> telefonos;
+  final List<String> correos;
+  final String notas; // ya con los valores ** cifrados
+  final Set<String> etiquetas; // resourceName de etiquetas del usuario
+
+  DatosContacto({
+    required this.nombre,
+    required this.apellido,
+    required this.telefonos,
+    required this.correos,
+    required this.notas,
+    required this.etiquetas,
+  });
+}
+
 class Etiqueta {
   final String resourceName;
   final String nombre;
@@ -64,6 +83,50 @@ class ContactsService {
     return _convertir(actualizado);
   }
 
+  static Membership _grupo(String id) => Membership(
+      contactGroupMembership:
+          ContactGroupMembership(contactGroupResourceName: id));
+
+  Person _persona(DatosContacto d, {String? etag, required List<String> grupos}) =>
+      Person(
+        etag: etag,
+        names: (d.nombre.isEmpty && d.apellido.isEmpty)
+            ? []
+            : [Name(givenName: d.nombre, familyName: d.apellido)],
+        phoneNumbers: [for (final t in d.telefonos) PhoneNumber(value: t)],
+        emailAddresses: [for (final e in d.correos) EmailAddress(value: e)],
+        biographies: d.notas.trim().isEmpty
+            ? []
+            : [Biography(value: d.notas, contentType: 'TEXT_PLAIN')],
+        memberships: [for (final g in grupos) _grupo(g)],
+      );
+
+  /// Crea un contacto nuevo en Google Contactos.
+  Future<void> crearContacto(DatosContacto d) async {
+    await _api.people.createContact(
+      _persona(d, grupos: ['contactGroups/myContacts', ...d.etiquetas]),
+      personFields: _campos,
+    );
+  }
+
+  /// Modifica un contacto. [idsEtiquetasUsuario] son todas las etiquetas del
+  /// usuario: las del sistema (myContacts, starred…) se conservan tal cual.
+  Future<void> editarContacto(
+      Contacto c, DatosContacto d, Set<String> idsEtiquetasUsuario) async {
+    final grupos = <String>{
+      ...c.grupos.where((g) => !idsEtiquetasUsuario.contains(g)),
+      ...d.etiquetas,
+    };
+    if (grupos.isEmpty) grupos.add('contactGroups/myContacts');
+    await _api.people.updateContact(
+      _persona(d, etag: c.etag, grupos: grupos.toList()),
+      c.resourceName,
+      updatePersonFields:
+          'names,phoneNumbers,emailAddresses,biographies,memberships',
+      personFields: _campos,
+    );
+  }
+
   Contacto _convertir(Person p) {
     final notas = (p.biographies != null && p.biographies!.isNotEmpty)
         ? (p.biographies!.first.value ?? '')
@@ -90,6 +153,12 @@ class ContactsService {
           (correos.isNotEmpty
               ? correos.first
               : (telefonos.isNotEmpty ? telefonos.first : '(sin nombre)')),
+      nombrePila: (p.names != null && p.names!.isNotEmpty)
+          ? (p.names!.first.givenName ?? '')
+          : '',
+      apellido: (p.names != null && p.names!.isNotEmpty)
+          ? (p.names!.first.familyName ?? '')
+          : '',
       fotoUrl: foto,
       correos: correos,
       telefonos: telefonos,

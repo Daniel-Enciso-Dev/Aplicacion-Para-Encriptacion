@@ -22,6 +22,8 @@ dependencies:
   pointycastle: ^3.9.1
   # Almacenamiento seguro (Android Keystore / Windows DPAPI)
   flutter_secure_storage: ^9.2.4
+  # Huella digital en Android
+  local_auth: ^2.3.0
 
 dev_dependencies:
   flutter_test:

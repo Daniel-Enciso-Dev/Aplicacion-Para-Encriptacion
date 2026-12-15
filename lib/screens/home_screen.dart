@@ -1,25 +1,27 @@
 import 'package:flutter/material.dart';
 
 import '../models/contacto.dart';
+import '../models/sesion.dart';
 import '../services/aes_crypto.dart';
-import '../services/almacen_seguro.dart';
-import '../services/auth_service.dart';
 import '../services/contacts_service.dart';
+import '../services/cuenta_nube.dart';
+import 'contacto_form_screen.dart';
 import 'detalle_screen.dart';
 import 'login_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final Sesion sesion;
+  const HomeScreen({super.key, required this.sesion});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _auth = AuthService();
-  ContactsService? _servicio;
+  late final ContactsService _servicio;
+  late AesCrypto _aes; // llave derivada de la palabra clave
 
-  bool _cargando = false;
+  bool _cargando = true;
   String? _progreso;
   String? _error;
 
@@ -28,102 +30,55 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _etiquetaSeleccionada; // null = todas
   String _busqueda = '';
 
-  AesCrypto? _aes; // llave derivada de la palabra clave
-  String? _palabra; // palabra clave (guardada en el almacenamiento seguro)
-
-  bool get _sesionIniciada => _servicio != null;
+  Sesion get _s => widget.sesion;
 
   @override
   void initState() {
     super.initState();
-    _cargarPalabraGuardada();
+    _servicio = ContactsService(_s.cliente);
+    _aes = AesCrypto.desdeFrase(_s.palabra);
+    _recargar();
   }
 
-  /// Carga la palabra clave guardada para no tener que escribirla otra vez.
-  Future<void> _cargarPalabraGuardada() async {
-    final guardada = await AlmacenSeguro.palabraClave();
-    if (guardada != null && guardada.isNotEmpty && mounted) {
-      setState(() {
-        _palabra = guardada;
-        _aes = AesCrypto.desdeFrase(guardada);
-      });
-    }
-  }
-
-  void _bloquear() {
-    Navigator.pushReplacement(
-        context, MaterialPageRoute(builder: (_) => const LoginScreen()));
-  }
-
-  // ---------------------------------------------------------------- sesión
-
-  Future<void> _iniciarSesion() async {
+  Future<void> _recargar() async {
     setState(() {
       _cargando = true;
       _error = null;
     });
     try {
-      final cliente = await _auth.iniciarSesion();
-      _servicio = ContactsService(cliente);
-      await _recargar();
+      final r = await Future.wait([
+        _servicio.obtenerContactos(),
+        _servicio.obtenerEtiquetas(),
+      ]);
+      setState(() {
+        _contactos = r[0] as List<Contacto>;
+        _etiquetas = r[1] as List<Etiqueta>;
+      });
     } catch (e) {
-      _servicio = null;
-      setState(() => _error = e.toString());
+      setState(() => _error = 'No se pudieron cargar los contactos: $e');
     } finally {
       setState(() => _cargando = false);
     }
   }
 
-  Future<void> _recargar() async {
-    final s = _servicio!;
-    final resultados = await Future.wait([
-      s.obtenerContactos(),
-      s.obtenerEtiquetas(),
-    ]);
-    setState(() {
-      _contactos = resultados[0] as List<Contacto>;
-      _etiquetas = resultados[1] as List<Etiqueta>;
-    });
+  void _irAlAcceso() {
+    Navigator.pushReplacement(
+        context, MaterialPageRoute(builder: (_) => const LoginScreen()));
   }
 
-  Future<void> _cerrarSesion() async {
-    await _auth.cerrarSesion();
-    setState(() {
-      _servicio = null;
-      _contactos = [];
-      _etiquetas = [];
-      _etiquetaSeleccionada = null;
-    });
+  Future<void> _cerrarSesionGoogle() async {
+    await _s.auth.cerrarSesion();
+    _irAlAcceso();
   }
+
+  /// Contactos cuyos datos cifrados no abre la palabra clave actual.
+  int get _conOtraPalabra => _contactos
+      .where((c) => c.datos.any((d) => d.estaCifrado && d.descifrar(_aes) == null))
+      .length;
 
   // ---------------------------------------------------------- palabra clave
 
-  /// Pide la palabra clave y comprueba que descifre los datos ya cifrados.
-  Future<bool> _asegurarLlave({bool forzar = false}) async {
-    if (_aes != null && !forzar) return true;
-    final palabra = await _pedirPalabra();
-    if (palabra == null || palabra.isEmpty) return false;
-    final aes = AesCrypto.desdeFrase(palabra);
-
-    // Si ya hay datos cifrados en Gmail, la palabra debe poder abrirlos.
-    final cifrados = _contactos.expand((c) => c.datos).where((d) => d.estaCifrado);
-    if (cifrados.isNotEmpty && cifrados.first.descifrar(aes) == null) {
-      _mensaje('Palabra clave incorrecta');
-      return false;
-    }
-    await AlmacenSeguro.guardarPalabraClave(palabra);
-    setState(() {
-      _aes = aes;
-      _palabra = palabra;
-    });
-    if (forzar) _mensaje('Palabra clave guardada');
-    return true;
-  }
-
-  /// Muestra la palabra clave en uso y la llave AES-128 que se deriva de ella.
   Future<void> _verPalabraClave() async {
-    if (_aes == null && !await _asegurarLlave()) return;
-    if (!mounted) return;
     final tema = Theme.of(context);
     Widget campo(String titulo, String valor) => Padding(
           padding: const EdgeInsets.only(bottom: 14),
@@ -146,13 +101,13 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              campo('Palabra clave (la que escribiste)', _palabra ?? ''),
-              campo('Llave privada AES-128 (hex, 128 bits)', _aes!.llaveHex),
+              campo('Palabra clave', _s.palabra),
+              campo('Llave privada AES-128 (hex, 128 bits)', _aes.llaveHex),
               Text(
                 'La llave se genera a partir de tu palabra con PBKDF2-HMAC-SHA256 '
                 '(10 000 iteraciones). No está escrita en el código: la palabra '
-                'se guarda cifrada en el almacenamiento seguro del dispositivo '
-                '(Android Keystore / Windows).',
+                'se guarda en la carpeta oculta de la app en tu Google Drive, '
+                'cifrada con tu contraseña, y sirve en todos tus dispositivos.',
                 style: tema.textTheme.bodySmall,
               ),
             ],
@@ -166,23 +121,21 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<String?> _pedirPalabra() {
+  Future<String?> _pedirTexto(String titulo, String etiqueta, String ayuda) {
     final ctrl = TextEditingController();
     return showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Palabra clave'),
+        title: Text(titulo),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('Con esta palabra se cifran y descifran tus datos '
-                '(AES de 128 bits). Si la olvidas no se pueden recuperar.'),
+            Text(ayuda),
             const SizedBox(height: 12),
             TextField(
               controller: ctrl,
-              obscureText: true,
               autofocus: true,
-              decoration: const InputDecoration(labelText: 'Palabra clave'),
+              decoration: InputDecoration(labelText: etiqueta),
               onSubmitted: (v) => Navigator.pop(ctx, v),
             ),
           ],
@@ -199,11 +152,134 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<AesCrypto?> _obtenerLlave() async =>
-      await _asegurarLlave() ? _aes : null;
+  /// Cambia la palabra clave: vuelve a cifrar en Gmail todo lo que estaba
+  /// cifrado con la palabra anterior y guarda la nueva en la cuenta.
+  Future<void> _cambiarPalabra() async {
+    final nueva = (await _pedirTexto(
+      'Cambiar palabra clave',
+      'Nueva palabra clave',
+      'Palabra actual: ${_s.palabra}\n\nLos datos ya cifrados en Gmail se '
+          'volverán a cifrar con la nueva palabra.',
+    ))
+        ?.trim();
+    if (nueva == null || nueva.isEmpty || nueva == _s.palabra) return;
 
-  void _abrirDetalle(Contacto c) {
-    Navigator.push(
+    final viejo = _aes;
+    final nuevoAes = AesCrypto.desdeFrase(nueva);
+    final cifrados =
+        _contactos.where((c) => c.datos.any((d) => d.estaCifrado)).toList();
+
+    var fallos = 0;
+    if (cifrados.isNotEmpty) {
+      fallos = await _procesar(
+        cifrados,
+        (c) => Contacto.transformarNotas(
+          c.notas,
+          (v) => v.startsWith(prefijoCifrado)
+              ? '$prefijoCifrado${nuevoAes.cifrar(viejo.descifrar(v.substring(prefijoCifrado.length)))}'
+              : v,
+        ),
+        'Volviendo a cifrar',
+      );
+    }
+
+    try {
+      final cuenta = CuentaApp.conPalabra(_s.cuenta, _s.password, nueva);
+      await _s.nube.guardar(cuenta);
+      _s.cuenta = cuenta;
+      _s.palabra = nueva;
+      setState(() => _aes = nuevoAes);
+      _mensaje(fallos == 0
+          ? 'Palabra clave cambiada'
+          : 'Palabra cambiada; $fallos contacto(s) estaban cifrados con otra '
+              'palabra y no se pudieron volver a cifrar');
+    } catch (e) {
+      _mensaje('No se pudo guardar la palabra nueva: $e');
+    }
+  }
+
+  // ------------------------------------------- cifrar / descifrar en Gmail
+
+  Future<void> _cifrarEnGoogle() async {
+    final pendientes =
+        _contactos.where((c) => c.tieneDatosProtegidos && !c.todoCifrado).toList();
+    if (pendientes.isEmpty) {
+      _mensaje('Todos los contactos ya están cifrados en Gmail');
+      return;
+    }
+    if (!await _confirmar(
+        'Cifrar en Gmail',
+        'Se cifrarán los datos ** de ${pendientes.length} contacto(s) en tu '
+            'cuenta de Google. En Gmail solo se verá el texto cifrado.')) {
+      return;
+    }
+    final f = await _procesar(pendientes, (c) => c.notasCifradas(_aes), 'Cifrando');
+    _mensaje(f == 0 ? 'Datos cifrados en Gmail' : '$f contacto(s) fallaron');
+  }
+
+  Future<void> _descifrarEnGoogle() async {
+    final cifrados =
+        _contactos.where((c) => c.datos.any((d) => d.estaCifrado)).toList();
+    if (cifrados.isEmpty) {
+      _mensaje('No hay datos cifrados en Gmail');
+      return;
+    }
+    if (!await _confirmar(
+        'Quitar cifrado en Gmail',
+        'Los datos ** de ${cifrados.length} contacto(s) volverán a verse en '
+            'texto plano en tu cuenta de Google.')) {
+      return;
+    }
+    final f =
+        await _procesar(cifrados, (c) => c.notasDescifradas(_aes), 'Descifrando');
+    _mensaje(f == 0 ? 'Cifrado quitado en Gmail' : '$f contacto(s) fallaron');
+  }
+
+  /// Actualiza las notas de cada contacto; devuelve cuántos fallaron.
+  Future<int> _procesar(List<Contacto> lista,
+      String Function(Contacto) nuevasNotas, String accion) async {
+    var fallos = 0;
+    setState(() => _cargando = true);
+    for (var i = 0; i < lista.length; i++) {
+      final c = lista[i];
+      setState(() => _progreso = '$accion ${i + 1} de ${lista.length}: ${c.nombre}');
+      try {
+        final actualizado = await _servicio.actualizarNotas(c, nuevasNotas(c));
+        final idx = _contactos.indexWhere((x) => x.resourceName == c.resourceName);
+        if (idx >= 0) _contactos[idx] = actualizado;
+      } catch (_) {
+        fallos++;
+      }
+    }
+    setState(() {
+      _cargando = false;
+      _progreso = null;
+    });
+    return fallos;
+  }
+
+  // --------------------------------------------------------------- contactos
+
+  Future<void> _abrirFormulario([Contacto? c]) async {
+    final guardado = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ContactoFormScreen(
+          contacto: c,
+          etiquetas: _etiquetas,
+          aes: _aes,
+          servicio: _servicio,
+        ),
+      ),
+    );
+    if (guardado == true) {
+      _mensaje(c == null ? 'Contacto creado' : 'Contacto actualizado');
+      await _recargar();
+    }
+  }
+
+  Future<void> _abrirDetalle(Contacto c) async {
+    final r = await Navigator.push<String>(
       context,
       MaterialPageRoute(
         builder: (_) => DetalleScreen(
@@ -212,73 +288,14 @@ class _HomeScreenState extends State<HomeScreen> {
               .where((e) => c.grupos.contains(e.resourceName))
               .map((e) => e.nombre)
               .toList(),
-          obtenerLlave: _obtenerLlave,
+          obtenerLlave: () async => _aes,
         ),
       ),
     );
+    if (r == 'editar') await _abrirFormulario(c);
   }
 
-  // ------------------------------------------- cifrar / descifrar en Gmail
-
-  /// Cifra en Google TODOS los contactos que tengan valores "**" sin cifrar.
-  Future<void> _cifrarEnGoogle() async {
-    final pendientes = _contactos.where((c) => c.tieneDatosProtegidos && !c.todoCifrado).toList();
-    if (pendientes.isEmpty) {
-      _mensaje('Todos los contactos ya están cifrados en Gmail');
-      return;
-    }
-    if (!await _asegurarLlave()) return;
-    if (!await _confirmar(
-        'Cifrar en Gmail',
-        'Se cifrarán los datos ** de ${pendientes.length} contacto(s) en tu '
-            'cuenta de Google. En Gmail solo se verá el texto cifrado.')) {
-      return;
-    }
-    await _procesar(pendientes, (c) => c.notasCifradas(_aes!), 'Cifrando');
-  }
-
-  /// Vuelve a dejar en texto plano los datos en Google.
-  Future<void> _descifrarEnGoogle() async {
-    final cifrados = _contactos.where((c) => c.datos.any((d) => d.estaCifrado)).toList();
-    if (cifrados.isEmpty) {
-      _mensaje('No hay datos cifrados en Gmail');
-      return;
-    }
-    if (!await _asegurarLlave()) return;
-    if (!await _confirmar(
-        'Quitar cifrado en Gmail',
-        'Los datos ** de ${cifrados.length} contacto(s) volverán a verse en '
-            'texto plano en tu cuenta de Google.')) {
-      return;
-    }
-    await _procesar(cifrados, (c) => c.notasDescifradas(_aes!), 'Descifrando');
-  }
-
-  Future<void> _procesar(List<Contacto> lista,
-      String Function(Contacto) nuevasNotas, String accion) async {
-    var ok = 0;
-    final fallos = <String>[];
-    setState(() => _cargando = true);
-    for (var i = 0; i < lista.length; i++) {
-      final c = lista[i];
-      setState(() => _progreso = '$accion ${i + 1} de ${lista.length}: ${c.nombre}');
-      try {
-        final actualizado = await _servicio!.actualizarNotas(c, nuevasNotas(c));
-        final idx = _contactos.indexWhere((x) => x.resourceName == c.resourceName);
-        if (idx >= 0) _contactos[idx] = actualizado;
-        ok++;
-      } catch (e) {
-        fallos.add(c.nombre);
-      }
-    }
-    setState(() {
-      _cargando = false;
-      _progreso = null;
-    });
-    _mensaje(fallos.isEmpty
-        ? '$accion: $ok contacto(s) actualizados en Gmail'
-        : '$ok actualizados; fallaron: ${fallos.join(', ')}');
-  }
+  // ------------------------------------------------------------------ utils
 
   Future<bool> _confirmar(String titulo, String texto) async {
     final r = await showDialog<bool>(
@@ -300,10 +317,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _mensaje(String texto) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(texto)));
   }
-
-  // ------------------------------------------------------------------ vista
 
   List<Contacto> get _filtrados {
     final q = _busqueda.toLowerCase();
@@ -317,117 +333,107 @@ class _HomeScreenState extends State<HomeScreen> {
     }).toList();
   }
 
+  // ------------------------------------------------------------------ vista
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Contactos Seguros'),
         actions: [
-          if (_sesionIniciada) ...[
-            IconButton(
-              tooltip: 'Recargar',
-              icon: const Icon(Icons.refresh),
-              onPressed: _cargando ? null : () => _recargar(),
-            ),
-            PopupMenuButton<String>(
-              enabled: !_cargando,
-              onSelected: (v) {
-                switch (v) {
-                  case 'cifrar':
-                    _cifrarEnGoogle();
-                  case 'descifrar':
-                    _descifrarEnGoogle();
-                  case 'ver':
-                    _verPalabraClave();
-                  case 'llave':
-                    _asegurarLlave(forzar: true);
-                  case 'bloquear':
-                    _bloquear();
-                  case 'salir':
-                    _cerrarSesion();
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                    value: 'cifrar',
-                    child: ListTile(
-                        leading: Icon(Icons.enhanced_encryption),
-                        title: Text('Cifrar en Gmail'))),
-                PopupMenuItem(
-                    value: 'descifrar',
-                    child: ListTile(
-                        leading: Icon(Icons.no_encryption),
-                        title: Text('Quitar cifrado en Gmail'))),
-                PopupMenuItem(
-                    value: 'ver',
-                    child: ListTile(
-                        leading: Icon(Icons.visibility),
-                        title: Text('Ver palabra clave'))),
-                PopupMenuItem(
-                    value: 'llave',
-                    child: ListTile(
-                        leading: Icon(Icons.key),
-                        title: Text('Cambiar palabra clave'))),
-                PopupMenuItem(
-                    value: 'bloquear',
-                    child: ListTile(
-                        leading: Icon(Icons.lock_person),
-                        title: Text('Bloquear app'))),
-                PopupMenuItem(
-                    value: 'salir',
-                    child: ListTile(
-                        leading: Icon(Icons.logout),
-                        title: Text('Cerrar sesión de Google'))),
-              ],
-            ),
-          ],
+          IconButton(
+            tooltip: 'Recargar',
+            icon: const Icon(Icons.refresh),
+            onPressed: _cargando ? null : _recargar,
+          ),
+          PopupMenuButton<String>(
+            enabled: !_cargando,
+            onSelected: (v) {
+              switch (v) {
+                case 'cifrar':
+                  _cifrarEnGoogle();
+                case 'descifrar':
+                  _descifrarEnGoogle();
+                case 'ver':
+                  _verPalabraClave();
+                case 'llave':
+                  _cambiarPalabra();
+                case 'bloquear':
+                  _irAlAcceso();
+                case 'salir':
+                  _cerrarSesionGoogle();
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                  value: 'cifrar',
+                  child: ListTile(
+                      leading: Icon(Icons.enhanced_encryption),
+                      title: Text('Cifrar en Gmail'))),
+              PopupMenuItem(
+                  value: 'descifrar',
+                  child: ListTile(
+                      leading: Icon(Icons.no_encryption),
+                      title: Text('Quitar cifrado en Gmail'))),
+              PopupMenuItem(
+                  value: 'ver',
+                  child: ListTile(
+                      leading: Icon(Icons.visibility),
+                      title: Text('Ver palabra clave'))),
+              PopupMenuItem(
+                  value: 'llave',
+                  child: ListTile(
+                      leading: Icon(Icons.key),
+                      title: Text('Cambiar palabra clave'))),
+              PopupMenuItem(
+                  value: 'bloquear',
+                  child: ListTile(
+                      leading: Icon(Icons.lock_person),
+                      title: Text('Bloquear app'))),
+              PopupMenuItem(
+                  value: 'salir',
+                  child: ListTile(
+                      leading: Icon(Icons.logout),
+                      title: Text('Cerrar sesión de Google'))),
+            ],
+          ),
         ],
       ),
-      body: _sesionIniciada ? _vistaContactos() : _vistaInicio(),
-    );
-  }
-
-  Widget _vistaInicio() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.contacts, size: 72),
-            const SizedBox(height: 16),
-            const Text(
-              'Cifra con AES-128 los datos de las notas de tus contactos de '
-              'Google que empiezan con **. En Gmail se verán cifrados y solo '
-              'aquí, con tu palabra clave, se ven descifrados.',
-              textAlign: TextAlign.center,
+      floatingActionButton: _cargando
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => _abrirFormulario(),
+              icon: const Icon(Icons.person_add),
+              label: const Text('Nuevo contacto'),
             ),
-            const SizedBox(height: 24),
-            if (_cargando)
-              const CircularProgressIndicator()
-            else
-              FilledButton.icon(
-                onPressed: _iniciarSesion,
-                icon: const Icon(Icons.login),
-                label: const Text('Iniciar sesión con Google'),
-              ),
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Text(_error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                  textAlign: TextAlign.center),
-            ],
-          ],
-        ),
-      ),
+      body: _cuerpo(),
     );
   }
 
-  Widget _vistaContactos() {
+  Widget _cuerpo() {
+    final tema = Theme.of(context);
+    if (_cargando && _progreso == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(_error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: tema.colorScheme.error)),
+            const SizedBox(height: 12),
+            FilledButton(onPressed: _recargar, child: const Text('Reintentar')),
+          ]),
+        ),
+      );
+    }
+
     final lista = _filtrados;
     final sinCifrar =
         _contactos.where((c) => c.tieneDatosProtegidos && !c.todoCifrado).length;
-    final tema = Theme.of(context);
+    final otraPalabra = _conOtraPalabra;
     return Column(
       children: [
         if (_progreso != null) ...[
@@ -443,6 +449,18 @@ class _HomeScreenState extends State<HomeScreen> {
               TextButton(
                 onPressed: _cargando ? null : _cifrarEnGoogle,
                 child: const Text('Cifrar ahora'),
+              ),
+            ],
+          ),
+        if (otraPalabra > 0 && _progreso == null)
+          MaterialBanner(
+            content: Text('$otraPalabra contacto(s) están cifrados con otra '
+                'palabra clave y no se pueden descifrar con la actual.'),
+            leading: Icon(Icons.key_off, color: tema.colorScheme.error),
+            actions: [
+              TextButton(
+                onPressed: _verPalabraClave,
+                child: const Text('Ver palabra'),
               ),
             ],
           ),
@@ -487,6 +505,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: lista.isEmpty
               ? const Center(child: Text('No hay contactos'))
               : ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 88),
                   itemCount: lista.length,
                   itemBuilder: (_, i) {
                     final c = lista[i];
@@ -497,10 +516,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       leading: avatarContacto(context, c, 22),
                       title: Text(c.nombre),
                       subtitle: sub == null ? null : Text(sub),
-                      trailing: c.tieneDatosProtegidos
-                          ? Icon(Icons.lock,
-                              color: c.todoCifrado ? Colors.green : Colors.orange)
-                          : null,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (c.tieneDatosProtegidos)
+                            Icon(Icons.lock,
+                                color: c.todoCifrado
+                                    ? Colors.green
+                                    : Colors.orange),
+                          IconButton(
+                            tooltip: 'Editar',
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => _abrirFormulario(c),
+                          ),
+                        ],
+                      ),
                       onTap: () => _abrirDetalle(c),
                     );
                   },

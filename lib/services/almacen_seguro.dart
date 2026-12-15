@@ -1,87 +1,44 @@
-import 'dart:convert';
-import 'dart:math';
-import 'dart:typed_data';
-
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:pointycastle/export.dart';
 
-/// Guarda los datos locales de la app en el almacenamiento seguro del sistema:
-/// Android Keystore en el teléfono y cifrado de Windows (DPAPI) en la PC.
-///
-/// - Cuenta local: usuario + hash de la contraseña (PBKDF2 con sal aleatoria).
-///   La contraseña nunca se guarda en claro, salvo que el usuario marque
-///   "Recordar contraseña".
-/// - Palabra clave del cifrado AES-128, para no perderla.
+/// Datos que se guardan SOLO en este dispositivo, en el almacenamiento seguro
+/// del sistema (Android Keystore en el teléfono, cifrado de Windows en la PC):
+/// - la contraseña recordada ("Recordar contraseña")
+/// - la contraseña para entrar con huella digital (Android)
+/// - la sesión de Google en Windows, para no abrir el navegador cada vez
+/// La cuenta de la app y la palabra clave viven en Google Drive (CuentaNube).
 class AlmacenSeguro {
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
   );
 
-  static const _kUsuario = 'cuenta_usuario';
-  static const _kHash = 'cuenta_hash';
-  static const _kSal = 'cuenta_sal';
-  static const _kRecordar = 'cuenta_recordar';
-  static const _kPassRecordada = 'cuenta_pass_recordada';
-  static const _kPalabra = 'palabra_clave';
+  static const _kRecordada = 'pass_recordada';
+  static const _kHuella = 'pass_huella';
+  static const _kGoogleWindows = 'google_credenciales_windows';
 
-  // ------------------------------------------------------------ cuenta local
+  static Future<void> recordar(bool si, String password) => si
+      ? _storage.write(key: _kRecordada, value: password)
+      : _storage.delete(key: _kRecordada);
 
-  static Future<bool> hayCuenta() async =>
-      (await _storage.read(key: _kHash)) != null;
+  static Future<String?> passwordRecordada() => _storage.read(key: _kRecordada);
 
-  static Future<String?> usuario() => _storage.read(key: _kUsuario);
+  static Future<void> activarHuella(bool si, String password) => si
+      ? _storage.write(key: _kHuella, value: password)
+      : _storage.delete(key: _kHuella);
 
-  static Future<void> crearCuenta(String usuario, String password) async {
-    final sal = _aleatorio(16);
-    await _storage.write(key: _kUsuario, value: usuario);
-    await _storage.write(key: _kSal, value: base64.encode(sal));
-    await _storage.write(key: _kHash, value: _hash(password, sal));
-  }
+  static Future<String?> passwordHuella() => _storage.read(key: _kHuella);
 
-  static Future<bool> verificar(String usuario, String password) async {
-    final u = await _storage.read(key: _kUsuario);
-    final sal = await _storage.read(key: _kSal);
-    final hash = await _storage.read(key: _kHash);
-    if (u == null || sal == null || hash == null) return false;
-    return u == usuario && _hash(password, base64.decode(sal)) == hash;
-  }
+  static Future<String?> credencialesWindows() =>
+      _storage.read(key: _kGoogleWindows);
 
-  /// Guarda o borra la contraseña recordada.
-  static Future<void> recordar(bool si, String password) async {
-    if (si) {
-      await _storage.write(key: _kRecordar, value: '1');
-      await _storage.write(key: _kPassRecordada, value: password);
-    } else {
-      await _storage.delete(key: _kRecordar);
-      await _storage.delete(key: _kPassRecordada);
-    }
-  }
+  static Future<void> guardarCredencialesWindows(String json) =>
+      _storage.write(key: _kGoogleWindows, value: json);
 
-  static Future<String?> passwordRecordada() async =>
-      (await _storage.read(key: _kRecordar)) == '1'
-          ? _storage.read(key: _kPassRecordada)
-          : null;
+  static Future<void> borrarCredencialesWindows() =>
+      _storage.delete(key: _kGoogleWindows);
 
-  /// Borra la cuenta local y la palabra clave guardada.
-  static Future<void> borrarTodo() => _storage.deleteAll();
-
-  // ----------------------------------------------------------- palabra clave
-
-  static Future<String?> palabraClave() => _storage.read(key: _kPalabra);
-
-  static Future<void> guardarPalabraClave(String palabra) =>
-      _storage.write(key: _kPalabra, value: palabra);
-
-  // --------------------------------------------------------------- internos
-
-  static String _hash(String password, Uint8List sal) {
-    final pbkdf2 = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
-      ..init(Pbkdf2Parameters(sal, 50000, 32));
-    return base64.encode(pbkdf2.process(Uint8List.fromList(utf8.encode(password))));
-  }
-
-  static Uint8List _aleatorio(int n) {
-    final rnd = Random.secure();
-    return Uint8List.fromList(List<int>.generate(n, (_) => rnd.nextInt(256)));
+  /// Olvida contraseñas guardadas en este dispositivo.
+  static Future<void> olvidarContrasenas() async {
+    await _storage.delete(key: _kRecordada);
+    await _storage.delete(key: _kHuella);
   }
 }

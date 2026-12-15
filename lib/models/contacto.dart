@@ -43,6 +43,8 @@ class Contacto {
   final String resourceName;
   final String? etag;
   final String nombre;
+  final String nombrePila; // givenName
+  final String apellido; // familyName
   final String? fotoUrl;
   final List<String> correos;
   final List<String> telefonos;
@@ -54,6 +56,8 @@ class Contacto {
     required this.resourceName,
     required this.etag,
     required this.nombre,
+    this.nombrePila = '',
+    this.apellido = '',
     required this.fotoUrl,
     required this.correos,
     required this.telefonos,
@@ -104,6 +108,23 @@ class Contacto {
       return linea;
     }).join('\n');
   }
+
+  /// Cifra los valores "**" de un texto de notas (los ya cifrados no se tocan).
+  static String cifrarTexto(String notas, AesCrypto aes) => transformarNotas(
+      notas,
+      (v) => v.startsWith(prefijoCifrado) ? v : '$prefijoCifrado${aes.cifrar(v)}');
+
+  /// Descifra los valores "**" de un texto de notas; los que no se pueden
+  /// descifrar con esta llave se dejan como están.
+  static String descifrarTexto(String notas, AesCrypto aes) =>
+      transformarNotas(notas, (v) {
+        if (!v.startsWith(prefijoCifrado)) return v;
+        try {
+          return aes.descifrar(v.substring(prefijoCifrado.length));
+        } catch (_) {
+          return v;
+        }
+      });
 
   /// Notas con todos los valores "**" cifrados (los ya cifrados no se tocan).
   String notasCifradas(AesCrypto aes) => transformarNotas(

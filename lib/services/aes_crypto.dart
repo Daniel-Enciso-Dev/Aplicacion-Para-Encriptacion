@@ -21,13 +21,13 @@ class AesCrypto {
   String get llaveHex =>
       _llave.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
 
-  factory AesCrypto.desdeFrase(String frase) {
+  factory AesCrypto.desdeFrase(String frase) =>
+      AesCrypto.desdeFraseConSal(frase, Uint8List.fromList(utf8.encode(_salt)));
+
+  /// Igual que [AesCrypto.desdeFrase] pero con una sal propia (aleatoria).
+  factory AesCrypto.desdeFraseConSal(String frase, Uint8List sal) {
     final pbkdf2 = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
-      ..init(Pbkdf2Parameters(
-        Uint8List.fromList(utf8.encode(_salt)),
-        _iteraciones,
-        16, // 16 bytes = 128 bits
-      ));
+      ..init(Pbkdf2Parameters(sal, _iteraciones, 16)); // 16 bytes = 128 bits
     final llave = pbkdf2.process(Uint8List.fromList(utf8.encode(frase)));
     return AesCrypto._(llave);
   }

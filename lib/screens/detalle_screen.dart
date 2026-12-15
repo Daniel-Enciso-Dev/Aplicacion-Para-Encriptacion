@@ -53,7 +53,15 @@ class _DetalleScreenState extends State<DetalleScreen> {
     final c = widget.contacto;
     final tema = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: 'Editar contacto',
+            icon: const Icon(Icons.edit),
+            onPressed: () => Navigator.pop(context, 'editar'),
+          ),
+        ],
+      ),
       floatingActionButton: c.tieneDatosProtegidos
           ? FloatingActionButton.extended(
               onPressed: _alternar,
