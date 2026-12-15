@@ -20,3 +20,4 @@ android/key.properties
 
 # Windows
 windows/flutter/ephemeral/
+!ci/debug.keystore

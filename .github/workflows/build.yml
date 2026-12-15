@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -50,9 +50,8 @@ jobs:
       - run: flutter pub get
       - name: Compilar
         env:
-          WINDOWS_CLIENT_ID: ${{ secrets.WINDOWS_CLIENT_ID }}
           WINDOWS_CLIENT_SECRET: ${{ secrets.WINDOWS_CLIENT_SECRET }}
-        run: flutter build windows --release --dart-define=WINDOWS_CLIENT_ID="$env:WINDOWS_CLIENT_ID" --dart-define=WINDOWS_CLIENT_SECRET="$env:WINDOWS_CLIENT_SECRET"
+        run: flutter build windows --release --dart-define=WINDOWS_CLIENT_SECRET="$env:WINDOWS_CLIENT_SECRET"
       - run: Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath ContactosSeguros-windows.zip
       - uses: actions/upload-artifact@v4
         with:
