@@ -27,6 +27,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _busqueda = '';
 
   AesCrypto? _aes; // llave derivada de la palabra clave (solo en memoria)
+  String? _palabra; // palabra clave escrita por el usuario (solo en memoria)
 
   bool get _sesionIniciada => _servicio != null;
 
@@ -69,6 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _etiquetas = [];
       _etiquetaSeleccionada = null;
       _aes = null;
+      _palabra = null;
     });
   }
 
@@ -87,8 +89,56 @@ class _HomeScreenState extends State<HomeScreen> {
       _mensaje('Palabra clave incorrecta');
       return false;
     }
-    setState(() => _aes = aes);
+    setState(() {
+      _aes = aes;
+      _palabra = palabra;
+    });
     return true;
+  }
+
+  /// Muestra la palabra clave en uso y la llave AES-128 que se deriva de ella.
+  Future<void> _verPalabraClave() async {
+    if (_aes == null && !await _asegurarLlave()) return;
+    if (!mounted) return;
+    final tema = Theme.of(context);
+    Widget campo(String titulo, String valor) => Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(titulo, style: tema.textTheme.labelMedium),
+              const SizedBox(height: 4),
+              SelectableText(valor,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 16)),
+            ],
+          ),
+        );
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Palabra clave'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              campo('Palabra clave (la que escribiste)', _palabra ?? ''),
+              campo('Llave privada AES-128 (hex, 128 bits)', _aes!.llaveHex),
+              Text(
+                'La llave se genera a partir de tu palabra con PBKDF2-HMAC-SHA256 '
+                '(10 000 iteraciones). No está guardada en el código ni en el '
+                'dispositivo: solo existe en memoria mientras la app está abierta.',
+                style: tema.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cerrar')),
+        ],
+      ),
+    );
   }
 
   Future<String?> _pedirPalabra() {
@@ -262,6 +312,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     _cifrarEnGoogle();
                   case 'descifrar':
                     _descifrarEnGoogle();
+                  case 'ver':
+                    _verPalabraClave();
                   case 'llave':
                     _asegurarLlave(forzar: true);
                   case 'salir':
@@ -279,6 +331,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: ListTile(
                         leading: Icon(Icons.no_encryption),
                         title: Text('Quitar cifrado en Gmail'))),
+                PopupMenuItem(
+                    value: 'ver',
+                    child: ListTile(
+                        leading: Icon(Icons.visibility),
+                        title: Text('Ver palabra clave'))),
                 PopupMenuItem(
                     value: 'llave',
                     child: ListTile(

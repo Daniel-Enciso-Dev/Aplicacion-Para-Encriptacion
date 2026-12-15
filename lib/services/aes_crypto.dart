@@ -17,6 +17,10 @@ class AesCrypto {
 
   AesCrypto._(this._llave);
 
+  /// La llave AES-128 derivada, en hexadecimal (32 caracteres = 128 bits).
+  String get llaveHex =>
+      _llave.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
+
   factory AesCrypto.desdeFrase(String frase) {
     final pbkdf2 = PBKDF2KeyDerivator(HMac(SHA256Digest(), 64))
       ..init(Pbkdf2Parameters(
